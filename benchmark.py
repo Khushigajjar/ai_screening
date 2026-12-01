@@ -24,6 +24,18 @@ def metrics(grades, scores, k=5):
             sum(grade >= 2 for grade in ranked) / relevant if relevant else 0.0)
 
 
+def ranking_metrics(grades, scores):
+    order = ranked_indices(scores)
+    hits = [grades[index] >= 2 for index in order]
+    ndcg5, recall5 = metrics(grades, scores)
+    ndcg10, recall10 = metrics(grades, scores, k=10)
+    return {'candidates': len(grades), 'relevant_candidates': sum(hits),
+            'partial_candidates': sum(grade == 1 for grade in grades),
+            'ndcg@5': ndcg5, 'recall@5': recall5, 'precision@5': sum(hits[:5]) / 5,
+            'ndcg@10': ndcg10, 'recall@10': recall10,
+            'mrr': next((1 / rank for rank, match in enumerate(hits, 1) if match), 0.0)}
+
+
 def evaluate(encoder=None, cases=CASES, fixed_weight=None):
     methods = LEXICAL_METHODS + (('Sentence embeddings',) if encoder is not None else ())
     runs = [(case, score_resumes(case.job, case.resumes, methods, encoder)) for case in cases]
@@ -39,10 +51,9 @@ def evaluate(encoder=None, cases=CASES, fixed_weight=None):
         if weight is not None:
             scores['Hybrid'] = hybrid_scores(scores['BM25'], scores['Sentence embeddings'], weight)
         for method, values in scores.items():
-            ndcg, recall = metrics(case.grades, values)
             shortlist = ranked_indices(values)[:5]
             rows.append({'split': case.split, 'job': case.title, 'method': method,
-                         'ndcg@5': ndcg, 'recall@5': recall,
+                         **ranking_metrics(case.grades, values),
                          'top5_candidates': ' | '.join(case.resumes[i].name for i in shortlist),
                          'top5_grades': ' | '.join(str(case.grades[i]) for i in shortlist)})
     return rows, weight
@@ -57,12 +68,11 @@ def load_encoder(offline):
 def report(rows, weight, output):
     if weight is not None:
         print(f'Hybrid BM25 weight selected on development jobs: {weight:.2f}')
-    print(f'{"Method":<26} {"nDCG@5":>8} {"Recall@5":>9}')
+    columns = ('ndcg@5', 'recall@5', 'precision@5', 'ndcg@10', 'recall@10', 'mrr')
+    print(f'{"Method":<30}' + ''.join(f'{key:>13}' for key in columns))
     for method in dict.fromkeys(row['method'] for row in rows):
         results = [row for row in rows if row['split'] == 'test' and row['method'] == method]
-        ndcg = mean(row['ndcg@5'] for row in results)
-        recall = mean(row['recall@5'] for row in results)
-        print(f'{method:<26} {ndcg:8.3f} {recall:9.3f}')
+        print(f'{method:<30}' + ''.join(f'{mean(row[key] for row in results):13.3f}' for key in columns))
     if output:
         with output.open('w', encoding='utf-8', newline='') as handle:
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]))

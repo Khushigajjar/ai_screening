@@ -5,6 +5,7 @@ import csv
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 from zipfile import ZipFile
@@ -14,14 +15,16 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from streamlit.testing.v1 import AppTest
 
-from benchmark import evaluate, metrics
+from benchmark import evaluate, metrics, ranking_metrics
 from compare_pipeline import mask_names, rank_changes
 from final_validation import bundled_corpus_available
-from ingestion import read_upload
+from ingestion import read_document, read_upload
 from models import RetrievalEncoder
 from ranking import Resume, ranked_indices, redact_contacts, rerank_scores, resume_evidence, score_resumes
 from review import resume_profile, stated_experience, stated_name
-from validate_study import load_study, prepare, read_ratings
+from prepare_french_study import redact_page
+from study_diagnostics import audit_counterfactuals, stress_cases
+from validate_study import agreement, export_reviewer_packets, load_study, prepare, read_ratings
 
 
 def example_pdf(with_text=True, text=b'Built machine learning systems.'):
@@ -44,6 +47,67 @@ def example_pdf(with_text=True, text=b'Built machine learning systems.'):
 
 
 class ProjectTests(unittest.TestCase):
+    def test_blinded_packet_requires_approval_and_separates_assignments(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            drafts = folder / 'redaction-drafts'
+            drafts.mkdir()
+            for candidate in ('R1', 'R2'):
+                (drafts / f'{candidate}.json').write_text(json.dumps([f'Approved test copy {candidate}']),
+                                                         encoding='utf-8')
+            requirements = 'Required: SQL\nPreferred: Python'
+            (folder / 'jobs.json').write_text(json.dumps([{'job_id': 'J1', 'split': 'test',
+                                                          'requirements': requirements,
+                                                          'resume_ids': ['R1', 'R2']}]), encoding='utf-8')
+            checklist = folder / 'redaction-check.csv'
+            checklist.write_text('resume_id,approved\nR1,yes\nR2,\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Redaction review is pending'):
+                load_study(folder, allow_test_only=True)
+            checklist.write_text('resume_id,approved\nR1,yes\nR2,yes\n', encoding='utf-8')
+            (folder / 'primary-blank.csv').write_text('job_id,resume_id,grade\nJ1,R1,\nJ1,R2,\n', encoding='utf-8')
+            (folder / 'secondary-blank.csv').write_text('job_id,resume_id,grade\nJ1,R2,\n', encoding='utf-8')
+            (folder / 'reviewer-job-profiles.json').write_text('[]', encoding='utf-8')
+            packet = folder / 'packets'
+            export_reviewer_packets(folder, packet, load_study(folder, allow_test_only=True))
+            self.assertTrue((packet / 'primary/resumes/R1.txt').is_file())
+            self.assertFalse((packet / 'secondary/resumes/R1.txt').exists())
+            self.assertIn('--- Page 1 ---', (packet / 'secondary/resumes/R2.txt').read_text(encoding='utf-8'))
+            labels = {('J1', 'R1'): 0, ('J1', 'R2'): 3}
+            self.assertEqual(agreement(labels, labels)[0]['linear_weighted_kappa'], 1.0)
+    def test_dense_metrics_and_french_tokens(self):
+        summary = ranking_metrics([2] * 16 + [0] * 4, list(range(20, 0, -1)))
+        self.assertEqual(summary['relevant_candidates'], 16)
+        self.assertEqual(summary['recall@10'], 0.625)
+        self.assertEqual(summary['precision@5'], 1.0)
+        from ranking import tokens
+
+        self.assertIn('échéances', tokens('suivre les échéances'))
+
+    def test_french_jpg_ocr_adapter(self):
+        from PIL import Image
+
+        image = BytesIO()
+        Image.new('RGB', (40, 30), 'white').save(image, format='JPEG')
+
+        def verify_ocr(rendered, lang, timeout):
+            self.assertEqual((rendered.size, lang), ((40, 30), 'fra+eng'))
+            return 'Suivi des livraisons.'
+
+        with patch.dict('sys.modules', {'pytesseract': SimpleNamespace(image_to_string=verify_ocr)}):
+            resume = read_document('candidate.jpg', image.getvalue(), ocr=True, ocr_language='fra+eng')
+        self.assertEqual(resume.pages, ('Suivi des livraisons.',))
+
+    def test_redaction_and_balanced_proxy_audit(self):
+        source = 'Exemple Nom\nAdresse : 15 rue Test\nExemple Nom a coordonné les livraisons.'
+        scrubbed = redact_page(source, 'Exemple Nom')
+        self.assertNotIn('Exemple Nom', scrubbed)
+        self.assertNotIn('rue Test', scrubbed)
+        self.assertIn('coordonné les livraisons', scrubbed)
+        self.assertIn('[NOM MASQUÉ]', redact_page('Exemple, Nôm', 'Exémple Nom'))
+        rows = list(audit_counterfactuals(tuple(stress_cases()), ('BM25',)))
+        self.assertEqual(len(rows), 8)
+        names = [row for row in rows if row['proxy'] == 'name_set']
+        self.assertTrue(all(row['paired_observations'] == 128 for row in names))
     def test_name_masking_preserves_candidate_and_experience(self):
         resume = Resume('R01', ('Name: Sample Candidate\nExperience: SQL', 'Sample   Candidate wrote reports.'))
         masked, = mask_names((resume,), None)

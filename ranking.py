@@ -13,7 +13,7 @@ LEXICAL_METHODS = ('Pairwise 70/30 baseline', 'TF-IDF', 'BM25')
 SEMANTIC_METHODS = ('Sentence embeddings', 'Hybrid', 'Cross-encoder reranking')
 MODEL_NAME = 'sentence-transformers/all-MiniLM-L6-v2'
 MODEL_REVISION = '1110a243fdf4706b3f48f1d95db1a4f5529b4d41'
-TOKEN_PATTERN = re.compile(r'[a-z0-9]+(?:[.+#-][a-z0-9]+)*(?:\+\+|#)?')
+TOKEN_PATTERN = re.compile(r'[^\W_]+(?:[.+#-][^\W_]+)*(?:\+\+|#)?')
 STOP_WORDS = frozenset('a an and are as at be by for from in is of on or that the to with'.split())
 
 
@@ -115,9 +115,9 @@ def hybrid_scores(lexical, semantic, lexical_weight):
     return lexical_weight * normalize(lexical) + (1 - lexical_weight) * normalize(semantic)
 
 
-def rerank_scores(query, documents, retrieval_scores, reranker, top_k):
+def rerank_shortlist(query, documents, retrieval_scores, reranker, top_k):
     order = ranked_indices(retrieval_scores)
-    shortlist, tail = order[:top_k], order[top_k:]
+    shortlist = order[:top_k]
     pairs, boundaries = [], [0]
     for index in shortlist:
         pairs.extend((query, chunk) for chunk in document_chunks(documents[index]))
@@ -125,19 +125,34 @@ def rerank_scores(query, documents, retrieval_scores, reranker, top_k):
     values = np.asarray(reranker.predict(pairs, show_progress_bar=False)).reshape(-1)
     if len(values) != len(pairs) or not np.isfinite(values).all():
         raise ValueError('The cross-encoder returned invalid passage scores.')
-    best = [values[start:end].max() for start, end in zip(boundaries, boundaries[1:])]
-    order = [shortlist[index] for index in ranked_indices(best)] + tail
-    scores = np.empty(len(documents))
-    scores[order] = np.arange(len(documents), 0, -1)
+    best = [start + int(values[start:end].argmax()) for start, end in zip(boundaries, boundaries[1:])]
+    return order, {index: (float(values[hit]), pairs[hit][1]) for index, hit in zip(shortlist, best)}
+
+
+def shortlist_scores(retrieval_order, passages, top_k):
+    shortlist, tail = retrieval_order[:top_k], retrieval_order[top_k:]
+    order = sorted(shortlist, key=lambda index: -passages[index][0]) + tail
+    scores = np.empty(len(retrieval_order))
+    scores[order] = np.arange(len(retrieval_order), 0, -1)
     return scores
+
+
+def rerank_scores(query, documents, retrieval_scores, reranker, top_k):
+    order, passages = rerank_shortlist(query, documents, retrieval_scores, reranker, top_k)
+    return shortlist_scores(order, passages, top_k)
+
+
+def scoring_inputs(job, resumes):
+    query = redact_contacts('\n'.join(requirement for _, requirement in parse_requirements(job)))
+    documents = [redact_contacts('\n'.join(resume.pages)) for resume in resumes]
+    return query, documents
 
 
 def score_resumes(job, resumes, methods, encoder=None, lexical_weight=0.5, *,
                   reranker=None, top_k=20, backend='NumPy'):
     if not resumes:
         return {method: np.array([]) for method in methods}
-    query = redact_contacts('\n'.join(requirement for _, requirement in parse_requirements(job)))
-    documents = [redact_contacts('\n'.join(resume.pages)) for resume in resumes]
+    query, documents = scoring_inputs(job, resumes)
     scores = {}
     if LEXICAL_METHODS[0] in methods:
         scores[LEXICAL_METHODS[0]] = pairwise_baseline(query, documents)

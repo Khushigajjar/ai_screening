@@ -8,7 +8,7 @@ import re
 from statistics import mean
 from time import perf_counter
 
-from benchmark import metrics
+from benchmark import ranking_metrics
 from demo_data import CASES
 from final_validation import final_cases
 from models import EMBEDDERS, load_embeddings, load_reranker
@@ -55,11 +55,8 @@ def evaluate_pipeline(cases, name, encoder, reranker=None, top_k=20, backend='Nu
             start = perf_counter()
             scores = score_resumes(case.job, case.resumes, (method,), encoder, **options)[method]
             elapsed = perf_counter() - start
-            ndcg, recall = metrics(case.grades, scores)
-            relevant = [case.grades[index] >= 2 for index in ranked_indices(scores)]
             row = {'job': case.title, 'embedder': name, 'method': method, 'backend': backend,
-                   'ndcg@5': ndcg, 'recall@5': recall, 'precision@5': sum(relevant[:5]) / min(5, len(relevant)),
-                   'mrr': next((1 / rank for rank, match in enumerate(relevant, 1) if match), 0.0),
+                   **ranking_metrics(case.grades, scores),
                    'seconds': elapsed}
             if audit:
                 shift, max_shift, changed = position_changes(case, method, encoder, options)

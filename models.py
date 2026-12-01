@@ -8,8 +8,10 @@ from ranking import MODEL_NAME, MODEL_REVISION
 
 
 EMBEDDERS = {'MiniLM': MODEL_NAME, 'BGE': 'BAAI/bge-base-en-v1.5', 'E5': 'intfloat/e5-base-v2'}
+EMBEDDERS['Multilingual-MiniLM'] = 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
 EMBEDDER_REVISIONS = {'MiniLM': MODEL_REVISION, 'BGE': 'a5beb1e3e68b9ab74eb54cfd186867f64f240e1a',
                       'E5': 'f52bf8ec8c7124536f0efb74aca902b2995e5bcd'}
+EMBEDDER_REVISIONS['Multilingual-MiniLM'] = 'e8f8c211226b894fcb81acc59f3b34ba3efd5f42'
 RERANKER = 'cross-encoder/ms-marco-MiniLM-L6-v2'
 RERANKER_REVISION = '233902d25c440f23af6f7d6e94d2946bac0bee0a'
 REVIEW_MODEL = 'Qwen/Qwen2.5-0.5B-Instruct'

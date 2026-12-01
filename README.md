@@ -8,19 +8,19 @@ A Python and Streamlit app that ranks resumes against a job description and show
 
 ## What we built
 
-1. **Upload and parse.** Accept multiple PDFs or ZIPs, extract text by page, and optionally OCR image-only pages. Identify resume sections and keep their source page numbers.
+1. **Upload and parse.** Accept PDFs, JPGs or ZIPs, extract text by page, and optionally run English or French OCR. Identify resume sections and keep their source page numbers.
 2. **Retrieve and rerank.** Compare lexical scores, embedding similarity, or a lexical–semantic hybrid. Optionally rerank the retrieved shortlist while preserving the original order of candidates below it.
 3. **Review the evidence.** Inspect phrase matches, possible semantic matches, and requirements with no evidence found. A local Qwen model can assess excerpts and export a structured JSON review for human verification.
 
 ```mermaid
 flowchart LR
-    A["Job + resumes"] --> B["Parse / OCR"]
-    B --> C["Retrieve candidates"]
-    C --> D["Optional reranking"]
+    A["Job requirements + PDF, JPG or ZIP uploads"] --> B["Page text and optional OCR"]
+    B --> C["Lexical, semantic or hybrid retrieval"]
+    C --> D["Optional cross-encoder reranking"]
     C --> E["Ranked resumes"]
     D --> E
-    E --> F["Review PDF evidence"]
-    F --> G["Optional Qwen + JSON"]
+    E --> F["Page-linked evidence and human review"]
+    F --> G["Optional local Qwen review and JSON export"]
 ```
 
 ## Model comparison
@@ -85,7 +85,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m streamlit run app.py
 ```
 
-Enter one requirement per line. Use the optional **Required:** and **Preferred:** prefixes. Upload one or more PDFs or ZIPs, select **Rank candidates**, then open a resume under **Requirement evidence**. The batch limit is 100 files or 50 MB. Each PDF is limited to 10 MB and 20 pages.
+Enter one requirement per line. Use the optional **Required:** and **Preferred:** prefixes. Upload PDFs, JPGs or ZIPs, select **Rank candidates**, then open a résumé under **Requirement evidence**. The batch limit is 100 files or 50 MB. Each document is limited to 10 MB and each PDF to 20 pages. JPG input requires OCR.
 
 Install `requirements-semantic.txt` for the embedding models, cross-encoder and Qwen. Install `requirements-vision.txt` for FAISS, spaCy and the OCR adapter. OCR also requires Tesseract on `PATH`. To enable optional name detection, install `en_core_web_sm` with `python -m spacy download en_core_web_sm` in the same environment. Model inference runs locally. The first use may download model weights. [Tesseract setup](https://github.com/tesseract-ocr/tessdoc/blob/main/Installation.md)
 
@@ -104,3 +104,7 @@ The original corpus is kept locally. Reproducing the published numbers requires 
 Use `--fixtures` for the built-in benchmark fixtures when the original corpus is unavailable and `--offline` when model files are cached. Add `--audit-removal` with the English spaCy model installed to compare original rankings with detected names masked. Reuse-passage timings should be compared only with runs using the same setting.
 
 [Research report](docs/research-report.md) · [Independent-review protocol](docs/validation.md) · [Video walkthrough of the initial five-method comparison](docs/demo.mp4)
+
+## Expanded validation
+
+The follow-up adds a French document study, dense candidate pools, rank-by-rank reranker diagnostics, and controlled name and pronoun tests. The French study requires independently completed human ratings before ranking scores or reviewer agreement can be reported. [Follow-up results](docs/evaluation-followup.md) · [French study protocol](docs/french-study.md)

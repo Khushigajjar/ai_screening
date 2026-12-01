@@ -50,8 +50,12 @@ def main():
                            key=f'job-{case.title}' if case else 'job-upload',
                            help='Use one requirement per line. Prefix priorities with Required: or Preferred:.')
         if case is None:
-            uploads = st.file_uploader('PDFs or ZIP archives', type=['pdf', 'zip'], accept_multiple_files=True)
-            ocr = st.checkbox('Run OCR on pages without extractable text')
+            uploads = st.file_uploader('PDFs, JPGs or ZIP archives', type=['pdf', 'jpg', 'jpeg', 'zip'],
+                                       accept_multiple_files=True)
+            ocr = st.checkbox('Run OCR on images and pages with little extractable text')
+            ocr_language = st.selectbox('OCR language', ['eng', 'fra', 'fra+eng'],
+                                        format_func={'eng': 'English', 'fra': 'French',
+                                                     'fra+eng': 'French and English'}.get)
         method = st.selectbox('Ranking method', LEXICAL_METHODS + SEMANTIC_METHODS, index=2)
         submitted = st.form_submit_button('Rank candidates', type='primary')
 
@@ -71,7 +75,7 @@ def main():
             resumes, errors = [], []
             try:
                 for upload in uploads:
-                    batch, issues = read_upload(upload.name, upload.getvalue(), ocr=ocr)
+                    batch, issues = read_upload(upload.name, upload.getvalue(), ocr=ocr, ocr_language=ocr_language)
                     resumes.extend(batch)
                     errors.extend(issues)
                     if len(resumes) > MAX_PDFS:
@@ -82,7 +86,7 @@ def main():
                 return
             source = uploads[0].name if len(uploads) == 1 else f'{len(uploads)} uploaded files'
         else:
-            st.error('Upload a PDF or ZIP first.')
+            st.error('Upload a PDF, JPG or ZIP first.')
             return
 
         if not resumes:
