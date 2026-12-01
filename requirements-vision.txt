@@ -1,0 +1,5 @@
+-r requirements-semantic.txt
+faiss-cpu>=1.9,<2
+pypdfium2>=4.30,<6
+pytesseract>=0.3.13,<1
+spacy>=3.8,<4

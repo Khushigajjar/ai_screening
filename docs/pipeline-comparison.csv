@@ -1,0 +1,33 @@
+job,embedder,method,backend,ndcg@5,recall@5,precision@5,mrr,seconds,mean_rank_shift,max_rank_shift,top5_membership_changes,reuse_passages,masked_resumes,removal_mean_shift,removal_max_shift,removal_top5_changes
+Data Analyst,MiniLM,Sentence embeddings,NumPy,0.8064427704854026,1.0,0.4,1.0,9.002517799999623,0.6,3,0,False,19,1,4,0
+Data Analyst,MiniLM,Cross-encoder reranking,NumPy,0.7685543537372123,1.0,0.4,1.0,15.747156299999915,0.6,2,2,False,,,,
+Python Backend Developer,MiniLM,Sentence embeddings,NumPy,1.0,1.0,0.2,1.0,9.134025100000144,0.7,3,0,False,19,1.2,4,0
+Python Backend Developer,MiniLM,Cross-encoder reranking,NumPy,1.0,1.0,0.2,1.0,16.151822300002095,0.6,3,0,False,,,,
+Financial Analyst,MiniLM,Sentence embeddings,NumPy,0.9224037382324788,1.0,0.2,1.0,8.866859400004614,0.5,2,2,False,19,0.6,2,0
+Financial Analyst,MiniLM,Cross-encoder reranking,NumPy,0.9138778446351128,1.0,0.2,1.0,14.357582999997248,0.4,2,0,False,,,,
+Graphic Designer,MiniLM,Sentence embeddings,NumPy,0.9753714271839448,1.0,0.2,1.0,9.171195299997635,2.1,6,0,False,19,1.8,6,0
+Graphic Designer,MiniLM,Cross-encoder reranking,NumPy,0.991474106402634,1.0,0.2,1.0,11.045168999997259,2.3,7,0,False,,,,
+UX Designer,MiniLM,Sentence embeddings,NumPy,0.9737576937588317,1.0,0.2,1.0,1.5029609999983222,0.4,2,0,False,19,0.4,2,0
+UX Designer,MiniLM,Cross-encoder reranking,NumPy,1.0,1.0,0.2,1.0,2.5622127000024193,0.3,2,0,False,,,,
+DevOps Engineer,MiniLM,Sentence embeddings,NumPy,1.0,1.0,0.2,1.0,8.909061600003042,0.7,2,0,False,19,0.5,2,0
+DevOps Engineer,MiniLM,Cross-encoder reranking,NumPy,0.9567687797312096,1.0,0.2,1.0,15.792814300002647,0.5,2,0,False,,,,
+Network Security Analyst,MiniLM,Sentence embeddings,NumPy,1.0,1.0,0.4,1.0,6.08681329999672,0.6,3,0,False,19,1.3,5,4
+Network Security Analyst,MiniLM,Cross-encoder reranking,NumPy,1.0,1.0,0.4,1.0,9.949326699999801,0.3,3,0,False,,,,
+Machine Learning Developer,MiniLM,Sentence embeddings,NumPy,0.7549787836402747,1.0,0.4,1.0,5.519198199996026,0.8,3,0,False,19,1.1,5,0
+Machine Learning Developer,MiniLM,Cross-encoder reranking,NumPy,0.9052598568324597,1.0,0.4,1.0,10.117440900001384,0.4,2,0,False,,,,
+Data Analyst,BGE,Sentence embeddings,NumPy,0.8064427704854026,1.0,0.4,1.0,50.8809637000013,,,,True,,,,
+Python Backend Developer,BGE,Sentence embeddings,NumPy,0.7044074290886528,1.0,0.2,0.5,0.22295669999584788,,,,True,,,,
+Financial Analyst,BGE,Sentence embeddings,NumPy,0.9224037382324788,1.0,0.2,1.0,0.22490920000564074,,,,True,,,,
+Graphic Designer,BGE,Sentence embeddings,NumPy,0.9753714271839448,1.0,0.2,1.0,0.23905000000377186,,,,True,,,,
+UX Designer,BGE,Sentence embeddings,NumPy,0.9828422279067397,1.0,0.2,1.0,0.4028035000010277,,,,True,,,,
+DevOps Engineer,BGE,Sentence embeddings,NumPy,0.7044074290886528,1.0,0.2,0.5,0.39002150000305846,,,,True,,,,
+Network Security Analyst,BGE,Sentence embeddings,NumPy,1.0,1.0,0.4,1.0,0.3811178000032669,,,,True,,,,
+Machine Learning Developer,BGE,Sentence embeddings,NumPy,0.9052598568324597,1.0,0.4,1.0,0.21508750000066357,,,,True,,,,
+Data Analyst,E5,Sentence embeddings,NumPy,0.6012198476421742,1.0,0.4,1.0,66.63744690000021,,,,True,,,,
+Python Backend Developer,E5,Sentence embeddings,NumPy,1.0,1.0,0.2,1.0,0.1393409000011161,,,,True,,,,
+Financial Analyst,E5,Sentence embeddings,NumPy,0.8609101556836468,1.0,0.2,1.0,0.16030209999735234,,,,True,,,,
+Graphic Designer,E5,Sentence embeddings,NumPy,0.9753714271839448,1.0,0.2,1.0,0.19044230000145035,,,,True,,,,
+UX Designer,E5,Sentence embeddings,NumPy,0.9680147827042069,1.0,0.2,1.0,0.19480539999494795,,,,True,,,,
+DevOps Engineer,E5,Sentence embeddings,NumPy,1.0,1.0,0.2,1.0,0.4566989000013564,,,,True,,,,
+Network Security Analyst,E5,Sentence embeddings,NumPy,1.0,1.0,0.4,1.0,0.21192169999994803,,,,True,,,,
+Machine Learning Developer,E5,Sentence embeddings,NumPy,0.9052598568324597,1.0,0.4,1.0,0.18710899999859976,,,,True,,,,

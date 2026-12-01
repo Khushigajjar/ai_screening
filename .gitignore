@@ -1,3 +1,14 @@
-﻿env/
+.venv/
+env/
+.deps/
+.models/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+results.csv
+pipeline-results.csv
+private-study/
+*.pdf
+*.zip
+/docs/demo-script.md
+.streamlit/secrets.toml

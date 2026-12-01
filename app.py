@@ -1,180 +1,193 @@
-import re
-import string
-import fitz
-import os
-import zipfile
-import tempfile
-import pandas as pd
+﻿"""Streamlit interface for resume ranking and evidence review."""
+
+import json
+
 import streamlit as st
-import phonenumbers # type:ignore
-from nltk.corpus import stopwords, wordnet
-from nltk.stem import WordNetLemmatizer
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+
+from final_validation import FINAL_LEXICAL_WEIGHT, bundled_corpus_available, final_cases
+from ingestion import MAX_BATCH_BYTES, MAX_PDFS, read_upload
+from models import EMBEDDERS, load_embeddings, load_reranker
+from review import (load_name_ner, load_reviewer, resume_profile, review_candidate, review_report,
+                    stated_experience, stated_name)
+from ranking import (LEXICAL_METHODS, SEMANTIC_METHODS, add_semantic_leads, ranked_indices,
+                     resume_evidence, score_resumes, tokens)
 
 
-def preprocess_text(text):
-    text = text.lower()
-    text = text.translate(str.maketrans('', '', string.punctuation))
-    tokens = text.split()
-    stop_words = set(stopwords.words('english'))
-    tokens = [word for word in tokens if word not in stop_words]
-    lemmatizer = WordNetLemmatizer()
-    tokens = [lemmatizer.lemmatize(word) for word in tokens]
-    return " ".join(tokens)
+@st.cache_data(show_spinner=False)
+def load_demo_cases():
+    return {case.title: case for case in final_cases()}
 
 
-def extract_text_from_pdf(pdf_path):
-    doc = fitz.open(pdf_path)
-    text = ""
-    for page in doc:
-        text += page.get_text()
-    return text
+cached_embeddings = st.cache_resource(show_spinner=False)(load_embeddings)
+cached_reranker = st.cache_resource(show_spinner=False)(load_reranker)
+cached_reviewer = st.cache_resource(show_spinner=False)(load_reviewer)
+cached_name_ner = st.cache_resource(show_spinner=False)(load_name_ner)
 
-
-def extract_email(text):
-    pattern = r"[a-zA-Z0-9\._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
-    match = re.findall(pattern, text)
-    return match[0] if match else None
-
-
-def extract_phone(text):
-    phone_numbers = []
-    for match in phonenumbers.PhoneNumberMatcher(text, "IN"):
-        number = match.number
-        if phonenumbers.is_valid_number(number):
-            formatted = phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
-            phone_numbers.append(formatted)
-    return phone_numbers if phone_numbers else None
-
-
-def calculate_similarity(job_description, resume_text):
-    job_description = preprocess_text(job_description)
-    resume_text = preprocess_text(resume_text)
-
-    vectorizer = TfidfVectorizer(ngram_range=(1,2))
-    tfidf_matrix = vectorizer.fit_transform([job_description, resume_text])
-    similarity_score = cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:2])[0][0]
-
-    return similarity_score
-
-
-def extract_keywords(text):
-    text = preprocess_text(text)
-    keywords = text.split()
-    return keywords
-
-
-def get_synonyms(word):
-    synonyms = set()
-    for syn in wordnet.synsets(word):
-        for lemma in syn.lemmas():
-            synonyms.add(lemma.name().lower())
-    return synonyms
-
-def combined_Score(job_description, resume_text):
-    job_keywords = extract_keywords(job_description)
-    resume_keywords = extract_keywords(resume_text)
-    resume_keywords_set = set(resume_keywords)
-
-    intersection_keywords = set(job_keywords) & resume_keywords_set
-    intersection_score = (len(intersection_keywords) / len(job_keywords)) * 100 
-
-    similarity_score = calculate_similarity(job_description, resume_text) * 100
-    combined_score = (intersection_score * 0.7) + (similarity_score * 0.3)
-
-    return intersection_keywords, intersection_score, similarity_score, combined_score
-
-
-
-def compare_resume_with_job(job_description, resume_text):
-    job_keywords = extract_keywords(job_description)
-    resume_keywords = extract_keywords(resume_text)
-
-    intersection_keywords, intersection_score, similarity_score, combined_score = combined_Score(job_description, resume_text)
-
-    matched_keywords = list(intersection_keywords)
-
-
-    for job_word in job_keywords:
-        if job_word not in intersection_keywords:
-            job_word_synonyms = get_synonyms(job_word)
-            if job_word_synonyms & set(resume_keywords):
-                matched_keywords.append(job_word)
-
-    matched_keywords = sorted(list(set(matched_keywords)))
-
-    return {
-        "Matched Keywords": matched_keywords,
-        "Match Percentage (%)": round(combined_score, 2),
-    }
 
 def main():
-    st.set_page_config(page_title="Resume Screening", layout="wide")
-    st.title("Happy Resume Screening :)")
+    st.set_page_config(page_title='Resume Ranking Lab', layout='wide')
+    st.title('Resume Ranking Lab')
+    modes = ['Bundled resume benchmark', 'Upload resumes'] if bundled_corpus_available() else ['Upload resumes']
+    mode = st.radio('Candidate source', modes, horizontal=True) if len(modes) > 1 else modes[0]
+    case = None
+    uploads = []
+    if mode == 'Bundled resume benchmark':
+        try:
+            demos = load_demo_cases()
+        except (OSError, ValueError, ImportError):
+            st.error('The bundled benchmark could not be loaded. See the README for setup.')
+            return
+        case = demos[st.selectbox('Demo role', list(demos))]
 
-    job_description = st.text_area("Enter the Job Description:", height=200)
+    with st.expander('Model settings'):
+        embedder = st.selectbox('Embedding model', list(EMBEDDERS))
+        backend = st.selectbox('Vector search', ['NumPy', 'FAISS'])
+        top_k = st.number_input('Cross-encoder shortlist size', 1, 100, 20)
+        offline = st.checkbox('Use cached model files only')
 
-    uploaded_file = st.file_uploader("Upload Resumes (ZIP or single PDF):", type=["zip", "pdf"])
+    with st.form('rank'):
+        job = st.text_area('Job requirements', value=case.job if case else '', height=150,
+                           key=f'job-{case.title}' if case else 'job-upload',
+                           help='Use one requirement per line. Prefix priorities with Required: or Preferred:.')
+        if case is None:
+            uploads = st.file_uploader('PDFs or ZIP archives', type=['pdf', 'zip'], accept_multiple_files=True)
+            ocr = st.checkbox('Run OCR on pages without extractable text')
+        method = st.selectbox('Ranking method', LEXICAL_METHODS + SEMANTIC_METHODS, index=2)
+        submitted = st.form_submit_button('Rank candidates', type='primary')
 
-    if job_description and uploaded_file:
-        results = []
+    if submitted:
+        st.session_state.pop('ranking_result', None)
+        st.session_state.pop('candidate_review', None)
+        if not tokens(job):
+            st.error('Enter at least one job requirement.')
+            return
+        if case is not None:
+            resumes, errors = case.resumes, []
+            source = case.title
+        elif uploads:
+            if len(uploads) > MAX_PDFS or sum(upload.size for upload in uploads) > MAX_BATCH_BYTES:
+                st.error('The upload batch exceeds 100 files or 50 MB.')
+                return
+            resumes, errors = [], []
+            try:
+                for upload in uploads:
+                    batch, issues = read_upload(upload.name, upload.getvalue(), ocr=ocr)
+                    resumes.extend(batch)
+                    errors.extend(issues)
+                    if len(resumes) > MAX_PDFS:
+                        st.error('The upload batch contains more than 100 readable resumes.')
+                        return
+            except ImportError:
+                st.error('Install the project requirements to enable PDF uploads.')
+                return
+            source = uploads[0].name if len(uploads) == 1 else f'{len(uploads)} uploaded files'
+        else:
+            st.error('Upload a PDF or ZIP first.')
+            return
 
-        with tempfile.TemporaryDirectory() as temp_dir:
-            file_name = uploaded_file.name
+        if not resumes:
+            for name, message in errors:
+                st.warning(f'{name}: {message}')
+            st.error('No readable resumes to rank.')
+            return
 
-            if file_name.endswith('.zip'):
-                zip_path = os.path.join(temp_dir, "resumes.zip")
-                with open(zip_path, "wb") as f:
-                    f.write(uploaded_file.getvalue())
+        try:
+            with st.spinner('Loading models and ranking candidates...'):
+                encoder = cached_embeddings(embedder, offline) if method in SEMANTIC_METHODS else None
+                reranker = cached_reranker(offline) if method == 'Cross-encoder reranking' else None
+                scores = score_resumes(job, resumes, (method,), encoder, FINAL_LEXICAL_WEIGHT,
+                                       reranker=reranker, top_k=top_k, backend=backend)[method]
+        except (ImportError, OSError, RuntimeError, ValueError):
+            st.error('Ranking could not run with these settings. Check the optional model and FAISS setup in the README.')
+            return
+        if method in SEMANTIC_METHODS:
+            settings = f'{embedder}, {backend}'
+            if reranker is not None:
+                settings += f', top {min(top_k, len(resumes))}'
+            method = f'{method} ({settings})'
+        grades = case.grades if case is not None and job == case.job else None
+        st.session_state['ranking_result'] = (mode, source, job, method, resumes, scores, grades, errors)
 
-                if zipfile.is_zipfile(zip_path):
-                    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                        zip_ref.extractall(temp_dir)
-                    
-                    for root, dirs, files in os.walk(temp_dir):
-                        for file in files:
-                            if file.endswith('.pdf'):
-                                pdf_path = os.path.join(root, file)
-                                resume_text = extract_text_from_pdf(pdf_path)
-                                result = compare_resume_with_job(job_description, resume_text)
-                                email = extract_email(resume_text)
-                                phones = extract_phone(resume_text)
+    result = st.session_state.get('ranking_result')
+    if result is None:
+        return
+    result_mode, source, job, method, resumes, scores, grades, errors = result
+    if result_mode != mode or (case is not None and source != case.title):
+        return
+    st.subheader(f'Ranking for {source}')
+    st.caption(f'{method} ranked {len(resumes)} resumes.')
+    for name, message in errors:
+        st.warning(f'{name}: {message}')
+    order = ranked_indices(scores)
+    rows = []
+    for rank, index in enumerate(order, start=1):
+        row = {'Rank': rank, 'Resume': resumes[index].name}
+        if not method.startswith('Cross-encoder reranking'):
+            row['Score'] = float(scores[index])
+        if grades is not None:
+            row['Reference relevance (0-3)'] = grades[index]
+        rows.append(row)
+    st.dataframe(rows, hide_index=True, column_config={'Score': st.column_config.NumberColumn(format='%.4f')})
 
-                                results.append({
-                                    "File Name": file,
-                                    "Email": email,
-                                    "Phone Numbers": ", ".join(phones) if phones else None,
-                                    "Match Percentage (%)": result['Match Percentage (%)'],
-                                    "Matched Keywords": ", ".join(result['Matched Keywords'])
-                                })
-                else:
-                    st.error("Uploaded ZIP file is not valid.")
+    st.subheader('Requirement evidence')
+    options = {f'{rank}. {resumes[index].name}': index for rank, index in enumerate(order, start=1)}
+    selected = st.selectbox('Resume to review', list(options))
+    st.caption('Review each source quote for context, including negation or statements of interest.')
+    resume = resumes[options[selected]]
+    evidence = resume_evidence(job, resume)
+    semantic_leads = st.toggle('Show semantic leads for requirements without wording matches')
+    if semantic_leads:
+        try:
+            evidence = add_semantic_leads(evidence, resume, cached_embeddings(embedder, offline))
+        except (ImportError, OSError, RuntimeError, ValueError):
+            st.warning('Semantic leads could not be loaded. The wording-based results are shown below.')
+    for item in evidence:
+        st.markdown(f'**{item.priority} | {item.status}**')
+        st.text(item.requirement)
+        if item.page is not None:
+            st.caption(f'Page {item.page}')
+            st.text(item.quote)
+    with st.expander('Extracted resume sections'):
+        name = stated_name(resume)
+        if not name and st.checkbox('Look for a candidate name with spaCy'):
+            try:
+                name = stated_name(resume, cached_name_ner())
+            except (ImportError, OSError):
+                st.warning('Install the English spaCy model to use header name extraction.')
+        if name:
+            st.caption('Candidate name found in header')
+            st.text(name)
+        profile = resume_profile(resume)
+        if not profile:
+            st.caption('No recognized section headings were found.')
+        for heading, excerpts in profile.items():
+            st.markdown(f'**{heading}**')
+            for excerpt in excerpts:
+                st.caption(f'Page {excerpt["page"]}')
+                st.text(excerpt['text'])
+        for page, claim in stated_experience(resume):
+            st.caption(f'Stated experience claim on page {page}')
+            st.text(claim)
+    review_key = (mode, source, options[selected], tuple(evidence))
+    if st.button('Review excerpts with local Qwen'):
+        st.session_state.pop('candidate_review', None)
+        try:
+            with st.spinner('Reviewing requirement excerpts...'):
+                review = review_candidate(cached_reviewer(offline), evidence)
+        except (ImportError, OSError, RuntimeError, ValueError):
+            st.warning('Qwen did not produce a valid structured review. Use the source excerpts above.')
+        else:
+            if review:
+                st.session_state['candidate_review'] = (review_key, review)
+            else:
+                st.info('No excerpts to review.')
+    saved = st.session_state.get('candidate_review')
+    if saved and saved[0] == review_key:
+        st.dataframe(saved[1], hide_index=True)
+        report = review_report(resume, saved[1])
+        st.download_button('Download evidence review', json.dumps(report, ensure_ascii=False, indent=2),
+                           file_name='candidate-review.json', mime='application/json')
 
-            elif file_name.endswith('.pdf'):
-                pdf_path = os.path.join(temp_dir, file_name)
-                with open(pdf_path, "wb") as f:
-                    f.write(uploaded_file.getvalue())
 
-                resume_text = extract_text_from_pdf(pdf_path)
-                result = compare_resume_with_job(job_description, resume_text)
-                email = extract_email(resume_text)
-                phones = extract_phone(resume_text)
-
-                results.append({
-                    "File Name": file_name,
-                    "Email": email,
-                    "Phone Numbers": ", ".join(phones) if phones else None,
-                    "Match Percentage (%)": result['Match Percentage (%)'],
-                    "Matched Keywords": ", ".join(result['Matched Keywords'])
-                })
-
-        results.sort(key=lambda x: x["Match Percentage (%)"], reverse=True)
-
-        if results:
-            st.subheader("Matching Results")
-            df = pd.DataFrame(results)
-            st.dataframe(df)
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()
